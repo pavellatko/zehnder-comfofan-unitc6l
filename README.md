@@ -69,6 +69,18 @@ pio run -t upload -t monitor
 clang++ -std=c++17 -Wall -Wextra -Werror -Iinclude src/nrf905_codec.cpp test/test_codec.cpp -o /tmp/test_codec && /tmp/test_codec
 ```
 
+### Zigbee OTA Updates (Home Assistant ZHA)
+
+The firmware includes a **Zigbee OTA Client** on Endpoint 1 (`Manufacturer: 0x1001`, `Image Type: 0x1042`). To build a `.zigbee` OTA update image:
+
+1. Bump `OTA_UPGRADE_RUNNING_FILE_VERSION` in [include/zigbee_bridge.h](include/zigbee_bridge.h) (e.g., `0x01000100` → `0x01000200`).
+2. Build and package the `.zigbee` file:
+   ```bash
+   pio run
+   python3 scripts/make_ota.py
+   ```
+3. Copy the generated `.pio/build/m5stack-unitc6l/1001-1042-*-comfofan-c6l.zigbee` file to Home Assistant's `/config/zigpy_ota/` directory and reload ZHA.
+
 ---
 
 ## Setup & Pairing

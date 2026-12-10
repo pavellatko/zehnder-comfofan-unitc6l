@@ -7,6 +7,7 @@ namespace ui {
 
 struct State {
     bool zb_connected      = false;
+    bool ota_running       = false;
     bool rf_ok             = false;
     bool rf_paired         = false;
     bool rf_pairing        = false;

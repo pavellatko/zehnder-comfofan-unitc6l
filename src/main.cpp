@@ -46,6 +46,7 @@ static constexpr uint32_t ZB_SLIDER_GUARD_MS    = 1500;
 static ui::State buildUiState(const char* hold_msg = nullptr) {
     ui::State st{};
     st.zb_connected  = zigbeeBridge.isConnected();
+    st.ota_running   = zigbeeBridge.isOtaRunning();
     st.rf_ok         = radioOk;
     st.rf_paired     = zrf.config().paired;
     st.rf_pairing    = zrf.isPairing();
@@ -198,6 +199,8 @@ static void handleCliCommand(const String& line) {
                       static_cast<unsigned long>(zrf.rxPacketCount()),
                       static_cast<unsigned long>(zrf.rxErrorCount()),
                       zrf.lastRssi());
+    } else if (cmd == "ota") {
+        zigbeeBridge.requestOtaCheck();
     } else if (cmd == "query") {
         zrf.queryStatus();
     } else if (cmd == "pair") {
@@ -289,6 +292,7 @@ void setup() {
 void loop() {
     M5.update();
     zrf.loop();
+    zigbeeBridge.loop();
 
     // 1. Handle asynchronous Zigbee commands safely on main task
     zehnder::FanSpeed zbSpeed;

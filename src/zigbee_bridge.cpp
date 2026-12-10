@@ -63,6 +63,7 @@ static int8_t g_last_reported_speed = -1;
 static int8_t g_last_reported_pct   = -1;
 static int8_t g_last_reported_boost = -1;
 
+volatile bool    ZigbeeBridge::ota_running_         = false;
 volatile bool    ZigbeeBridge::has_pending_speed_   = false;
 volatile uint8_t ZigbeeBridge::pending_speed_       = zehnder::SPEED_AUTO;
 volatile bool    ZigbeeBridge::has_pending_boost_   = false;
@@ -128,20 +129,40 @@ void ZigbeeBridge::onPercentChange(float value) {
     has_pending_percent_ = true;
 }
 
+void ZigbeeBridge::onOtaState(bool active) {
+    ota_running_ = active;
+    Serial.printf("[ZB-OTA] State: %s\n", active ? "DOWNLOADING..." : "IDLE");
+}
+
+void ZigbeeBridge::onOtaComplete(bool success) {
+    ota_running_ = false;
+    Serial.printf("[ZB-OTA] Transfer %s\n", success ? "SUCCESS (rebooting...)" : "ABORTED/FAILED");
+}
+
 bool ZigbeeBridge::begin() {
-    Serial.println("[ZB] Initializing Zigbee Router (ZIGBEE_ROUTER)...");
+    Serial.printf("[ZB] Initializing Zigbee Router (FW v0x%08lX)...\n",
+                  static_cast<unsigned long>(OTA_UPGRADE_RUNNING_FILE_VERSION));
 
     if (!Zigbee.role(ZIGBEE_ROUTER)) {
         Serial.println("[ZB] Zigbee.role(ZIGBEE_ROUTER) FAILED!");
         return false;
     }
 
-    // EP 1: Standard Fan Control (Auto / Low / Medium / High)
+    // EP 1: Standard Fan Control (Auto / Low / Medium / High) + Zigbee OTA Client
     g_fan = new ZehnderZigbeeFan(EP_FAN_CONTROL);
     g_fan->setManufacturerAndModel("ZehnderDIY", "ComfoFan-S-C6L");
     g_fan->setPowerSource(ZB_POWER_SOURCE_MAINS);
     g_fan->setFanModeSequence(FAN_MODE_SEQUENCE_LOW_MED_HIGH_AUTO);
     g_fan->onFanModeChange(onZbFanMode);
+    g_fan->addOTAClient(
+        OTA_UPGRADE_RUNNING_FILE_VERSION,
+        OTA_UPGRADE_DOWNLOADED_FILE_VERSION,
+        OTA_UPGRADE_HW_VERSION,
+        OTA_UPGRADE_MANUFACTURER,
+        OTA_UPGRADE_IMAGE_TYPE
+    );
+    g_fan->onOTAStateChange(onOtaState);
+    g_fan->onOTAComplete(onOtaComplete);
 
     // EP 2: Boost 15 min timer switch
     g_boost = new ZigbeeBinary(EP_BOOST_SWITCH);
@@ -186,6 +207,23 @@ bool ZigbeeBridge::begin() {
 
 bool ZigbeeBridge::isConnected() const {
     return Zigbee.connected();
+}
+
+void ZigbeeBridge::loop() {
+    if (!ota_requested_ && Zigbee.connected() && g_fan) {
+        ota_requested_ = true;
+        Serial.println("[ZB-OTA] Connected — querying coordinator for OTA server...");
+        g_fan->requestOTAUpdate();
+    }
+}
+
+void ZigbeeBridge::requestOtaCheck() {
+    if (g_fan && Zigbee.connected()) {
+        Serial.println("[ZB-OTA] Requesting OTA update check...");
+        g_fan->requestOTAUpdate();
+    } else {
+        Serial.println("[ZB-OTA] Not connected to Zigbee yet.");
+    }
 }
 
 void ZigbeeBridge::factoryReset() {

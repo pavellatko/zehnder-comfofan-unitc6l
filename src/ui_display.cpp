@@ -40,8 +40,8 @@ static uint8_t speedToBars(zehnder::FanSpeed s, bool boost) {
 void UiDisplay::render(const State& s, bool force) {
     uint32_t now = millis();
 
-    // Keep screen awake during pairing or active button-hold overlays
-    if (s.rf_pairing || s.hold_msg != nullptr) {
+    // Keep screen awake during pairing, OTA, or active button-hold overlays
+    if (s.rf_pairing || s.ota_running || s.hold_msg != nullptr) {
         wake();
     } else if (!sleeping_ && (now - last_activity_ms_ >= SLEEP_TIMEOUT_MS)) {
         M5.Display.fillScreen(BLACK);
@@ -106,12 +106,23 @@ void UiDisplay::render(const State& s, bool force) {
 
     d.drawFastHLine(0, 10, 64, WHITE);
 
-    // --- Hold overlay if user is holding button ---
+    // --- Hold or OTA overlay ---
     if (s.hold_msg != nullptr) {
         d.setTextColor(WHITE, BLACK);
         d.setTextSize(1);
         d.setCursor(2, 22);
         d.print(s.hold_msg);
+        d.endWrite();
+        return;
+    }
+    if (s.ota_running) {
+        d.setTextColor(WHITE, BLACK);
+        d.setTextSize(2);
+        d.setCursor(10, 16);
+        d.print("OTA");
+        d.setTextSize(1);
+        d.setCursor(4, 36);
+        d.print("Updating..");
         d.endWrite();
         return;
     }
