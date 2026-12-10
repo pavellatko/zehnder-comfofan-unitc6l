@@ -48,7 +48,7 @@ bool ZehnderRF::begin() {
         100.0f,   // 100 kbps on-air chip rate (50 kbps Manchester user data)
         50.0f,    // ±50 kHz frequency deviation
         234.3f,   // RX bandwidth kHz
-        22,       // TX power dBm (max SX1262 output for reliable through-wall range)
+        14,       // TX power dBm (EU868 25 mW compliant; 5 repeats handle reliability)
         12,       // 12-bit TX preamble -> 8-bit RX preamble detector (compatible with 10-bit nRF905!)
         3.0f,     // TCXO voltage on Unit C6L
         true      // LDO regulator
