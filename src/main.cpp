@@ -35,6 +35,14 @@ static uint32_t boostEndMs = 0;
 static bool holdActionTriggered = false;
 static String cliBuf;
 
+// Debounce rapid slider drags from Apple Home / Home Assistant
+static bool     zbPctDebouncing  = false;
+static uint8_t  zbPctTarget      = 0;
+static uint32_t zbPctLastEventMs = 0;
+static uint32_t lastZbSliderTxMs = 0;
+static constexpr uint32_t ZB_SLIDER_DEBOUNCE_MS = 250;
+static constexpr uint32_t ZB_SLIDER_GUARD_MS    = 1500;
+
 static ui::State buildUiState(const char* hold_msg = nullptr) {
     ui::State st{};
     st.zb_connected  = zigbeeBridge.isConnected();
@@ -121,7 +129,9 @@ static void onZehnderFrame(const zehnder::Frame& frame, float rssi) {
         frame.command == zehnder::CMD_SET_VOLTAGE) {
         zigbeeBridge.reportFanSpeed(zrf.lastSpeed());
         if (zrf.hasStatusFeedback()) {
-            zigbeeBridge.reportActualPercent(zrf.actualVoltagePct(), true);
+            // Do not overwrite AnalogOutput (slider) with a stale ACK while user is dragging
+            bool sliderBusy = zbPctDebouncing || (millis() - lastZbSliderTxMs < ZB_SLIDER_GUARD_MS);
+            zigbeeBridge.reportActualPercent(zrf.actualVoltagePct(), !sliderBusy);
         }
     }
     displayUi.render(buildUiState(), true);
@@ -296,8 +306,15 @@ void loop() {
     }
     uint8_t zbPct;
     if (zigbeeBridge.takePendingPercent(zbPct)) {
-        triggerVoltage(zbPct, false);
-        zigbeeBridge.reportFanSpeed(zehnder::ZehnderRF::voltagePctToSpeed(zbPct));
+        zbPctTarget = zbPct;
+        zbPctLastEventMs = millis();
+        zbPctDebouncing = true;
+    }
+    if (zbPctDebouncing && (millis() - zbPctLastEventMs >= ZB_SLIDER_DEBOUNCE_MS)) {
+        zbPctDebouncing = false;
+        lastZbSliderTxMs = millis();
+        triggerVoltage(zbPctTarget, false);
+        zigbeeBridge.reportFanSpeed(zehnder::ZehnderRF::voltagePctToSpeed(zbPctTarget));
     }
 
     // 2. Track local boost countdown expiry (signed diff avoids millis() wrap issues)
