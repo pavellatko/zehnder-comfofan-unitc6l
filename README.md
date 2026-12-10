@@ -25,12 +25,29 @@ Instead of requiring an external `nRF905` breakout board, this firmware emulates
 
 ---
 
-## Hardware Required
+## Hardware Required & Connections
 
-1. **M5Stack Unit C6L** (Model U202 — ESP32-C6 + SX1262 + 0.66" OLED + external 2.4 GHz & 868 MHz RP-SMA antennas).
-2. **Zehnder ComfoFan S** with the **original Zehnder RF receiver PCB** installed inside the ventilation unit.
+1. **M5Stack Unit C6L** (Model U202 — ESP32-C6 + SX1262 + 0.66" OLED + external 2.4 GHz & 868 MHz RP-SMA antennas), powered via **USB-C (5V)**.
+2. **Zehnder ComfoFan S** with the **original Zehnder RF receiver PCB** plugged into the RF header on the ComfoFan S main board (power off the unit before installing).
+   - **DIP-switch 5 on ComfoFan S:** if combining RF control with 0–10V / demand-controlled sensors, set **DIP-switch 5** on the ComfoFan S main board to **ON** per the Zehnder installation manual.
 
 > **Important:** Always attach both RP-SMA antennas (especially the **868 MHz** antenna) before powering on the Unit C6L.
+
+### M5Stack Unit C6L Internal Pinout (ESP32-C6 + PI4IOE5V6408)
+
+The SX1262 transceiver and 0.66" SSD1306 OLED share `SPI2`, while RF front-end control lines are driven via the onboard `PI4IOE5V6408` I2C IO expander (`0x43`, SDA `GPIO 10`, SCL `GPIO 8`):
+
+| Signal | Pin | Notes |
+| :--- | :--- | :--- |
+| **SPI SCK / MOSI / MISO** | `GPIO 20 / 21 / 22` | Shared SPI2 bus (SX1262 + SSD1306 OLED) |
+| **SX1262 CS / DIO1 / BUSY** | `GPIO 23 / 7 / 19` | Radio chip select, IRQ, busy |
+| **OLED CS / DC / RST** | `GPIO 6 / 18 / 15` | Display control lines |
+| **RGB LED / Buzzer** | `GPIO 2 / 11` | WS2812C status LED & passive buzzer |
+| **Grove Port (HY2.0-4P)** | `GPIO 4 / 5` (+ `5V`, `GND`) | Free for external I2C sensors (e.g., CO2) |
+| **IOE P0** | `PI4IOE5V6408 P0` | Front physical user button (`BtnA`) |
+| **IOE P5 (`SX_LNA_EN`)** | `PI4IOE5V6408 P5` | **Must be `HIGH`** — enables external RX LNA (critical for 868 MHz receive range) |
+| **IOE P6 (`SX_ANT_SW`)** | `PI4IOE5V6408 P6` | **Must be `HIGH`** — powers the RF antenna switch |
+| **IOE P7 (`SX_NRST`)** | `PI4IOE5V6408 P7` | SX1262 hardware reset (pulse `LOW` → `HIGH`) |
 
 ---
 
