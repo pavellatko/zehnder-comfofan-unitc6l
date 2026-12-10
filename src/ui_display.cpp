@@ -8,6 +8,17 @@ static constexpr int C6L_PIN_RGB_LED = 2;
 void UiDisplay::begin() {
     M5.Speaker.setVolume(128);
     rgbLedWrite(C6L_PIN_RGB_LED, 0, 0, 12);
+    last_activity_ms_ = millis();
+    sleeping_ = false;
+}
+
+void UiDisplay::wake() {
+    last_activity_ms_ = millis();
+    if (sleeping_) {
+        M5.Display.wakeup();
+        sleeping_ = false;
+        last_draw_ms_ = 0;  // Force immediate redraw on next render()
+    }
 }
 
 void UiDisplay::notifyBeep(uint16_t freq_hz, uint32_t dur_ms) {
@@ -28,6 +39,21 @@ static uint8_t speedToBars(zehnder::FanSpeed s, bool boost) {
 
 void UiDisplay::render(const State& s, bool force) {
     uint32_t now = millis();
+
+    // Keep screen awake during pairing or active button-hold overlays
+    if (s.rf_pairing || s.hold_msg != nullptr) {
+        wake();
+    } else if (!sleeping_ && (now - last_activity_ms_ >= SLEEP_TIMEOUT_MS)) {
+        M5.Display.fillScreen(BLACK);
+        M5.Display.sleep();
+        sleeping_ = true;
+        return;
+    }
+
+    if (sleeping_) {
+        return;
+    }
+
     if (!force && (now - last_draw_ms_ < 250)) {
         return;
     }

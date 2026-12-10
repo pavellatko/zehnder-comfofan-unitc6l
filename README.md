@@ -20,6 +20,7 @@ Instead of requiring an external `nRF905` breakout board, this firmware emulates
   - **EP 3 (`Analog Input` — `Fan Speed %` + `Analog Output` — `Set Speed %`)**: live confirmed fan speed sensor (`0–100%`) and smooth `0–100%` slider.
 - **On-device UI & Controls (`64×48` OLED + RGB LED + Buzzer)**:
   - Live status badges (`[ZB]` / `[RF]`), current mode, 4-segment speed bar, and live confirmed `Fan: XX%`.
+  - Auto-sleep after **2 minutes** of inactivity to prevent OLED burn-in; first button click wakes the display without changing fan speed.
   - Color-coded WS2812C LED (`AUTO` cyan, `LOW` green, `MED` yellow, `HIGH/BOOST` orange-red, `PAIRING` blinking purple).
 
 ---

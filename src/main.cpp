@@ -58,6 +58,7 @@ static ui::State buildUiState(const char* hold_msg = nullptr) {
 }
 
 static void triggerSpeed(zehnder::FanSpeed speed, bool report_to_zb = true) {
+    displayUi.wake();
     if (boostActive) {
         boostActive = false;
         zigbeeBridge.reportBoostState(false);
@@ -72,6 +73,7 @@ static void triggerSpeed(zehnder::FanSpeed speed, bool report_to_zb = true) {
 }
 
 static void triggerBoost(uint8_t minutes, bool report_to_zb = true) {
+    displayUi.wake();
     if (zrf.setTimer(zehnder::SPEED_HIGH, minutes)) {
         lastRfActivityMs = millis();
         boostActive = true;
@@ -85,6 +87,7 @@ static void triggerBoost(uint8_t minutes, bool report_to_zb = true) {
 }
 
 static void triggerVoltage(uint8_t percent, bool report_to_zb = true) {
+    displayUi.wake();
     if (boostActive) {
         boostActive = false;
         zigbeeBridge.reportBoostState(false);
@@ -336,20 +339,30 @@ void loop() {
             }
             holdActionTriggered = false;
         } else if (M5.BtnA.wasDoubleClicked()) {
-            if (zrf.config().paired) {
+            if (displayUi.isSleeping()) {
+                displayUi.wake();
+                displayUi.render(buildUiState(), true);
+            } else if (zrf.config().paired) {
+                displayUi.wake();
                 displayUi.notifyBeep(2400, 30);
                 triggerBoost(DEFAULT_BOOST_MIN);
             } else {
+                displayUi.wake();
                 Serial.println("[BTN] Not paired yet. Hold 2s to pair RF.");
             }
         } else if (M5.BtnA.wasSingleClicked()) {
-            if (zrf.isPairing()) {
+            if (displayUi.isSleeping()) {
+                displayUi.wake();
+                displayUi.render(buildUiState(), true);
+            } else if (zrf.isPairing()) {
                 zrf.stopPairing();
             } else if (zrf.config().paired) {
+                displayUi.wake();
                 displayUi.notifyBeep(1800, 20);
                 uint8_t next = (static_cast<uint8_t>(zrf.lastSpeed()) + 1) % 4;
                 triggerSpeed(static_cast<zehnder::FanSpeed>(next));
             } else {
+                displayUi.wake();
                 Serial.println("[BTN] Not paired yet. Hold 2s to pair RF.");
             }
         }

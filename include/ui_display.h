@@ -24,15 +24,22 @@ struct State {
 
 class UiDisplay {
 public:
+    static constexpr uint32_t SLEEP_TIMEOUT_MS = 120000UL;  // 2 minutes
+
     void begin();
     void render(const State& s, bool force = false);
     void updateLed(const State& s);
     void notifyBeep(uint16_t freq_hz = 2000, uint32_t dur_ms = 40);
 
+    void wake();
+    bool isSleeping() const { return sleeping_; }
+
 private:
-    uint32_t last_draw_ms_ = 0;
-    uint32_t last_led_ms_  = 0;
-    bool blink_phase_      = false;
+    uint32_t last_draw_ms_     = 0;
+    uint32_t last_led_ms_      = 0;
+    uint32_t last_activity_ms_ = 0;
+    bool blink_phase_          = false;
+    bool sleeping_             = false;
 };
 
 }  // namespace ui
