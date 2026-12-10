@@ -9,6 +9,29 @@ static constexpr uint8_t EP_FAN_CONTROL  = 1;
 static constexpr uint8_t EP_BOOST_SWITCH = 2;
 static constexpr uint8_t EP_FAN_PERCENT  = 3;
 
+// Helper: send a ZCL attribute report directly to the Zigbee coordinator (0x0000, EP 1)
+// so Home Assistant ZHA / Z2M receives instant push updates without needing explicit bindings.
+static bool reportAttrToCoordinator(uint8_t src_ep, uint16_t cluster_id, uint16_t attr_id) {
+    if (!Zigbee.stackRunning() || Zigbee.paused() || !Zigbee.connected()) {
+        return false;
+    }
+    ezb_zcl_report_attr_cmd_t report_cmd{};
+    ezb_address_set_short(&report_cmd.cmd_ctrl.dst_addr, 0x0000);
+    report_cmd.cmd_ctrl.dst_ep       = 1;
+    report_cmd.cmd_ctrl.src_ep       = src_ep;
+    report_cmd.cmd_ctrl.cluster_id   = cluster_id;
+    report_cmd.cmd_ctrl.manuf_code   = EZB_ZCL_STD_MANUF_CODE;
+    report_cmd.cmd_ctrl.fc.direction = EZB_ZCL_CMD_DIRECTION_TO_CLI;
+    report_cmd.payload.attr_id       = attr_id;
+
+    if (!esp_zigbee_lock_acquire(portMAX_DELAY)) {
+        return false;
+    }
+    ezb_err_t ret = ezb_zcl_report_attr_cmd_req(&report_cmd);
+    esp_zigbee_lock_release();
+    return ret == EZB_ERR_NONE;
+}
+
 // Subclass ZigbeeFanControl to expose bidirectional ZCL FanMode attribute reporting
 class ZehnderZigbeeFan : public ZigbeeFanControl {
 public:
@@ -26,18 +49,7 @@ public:
         if (ret != EZB_ZCL_STATUS_SUCCESS) {
             return false;
         }
-        if (!bound()) {
-            return true;
-        }
-
-        ezb_zcl_report_attr_cmd_t report_cmd{};
-        ezb_address_set_none(&report_cmd.cmd_ctrl.dst_addr);
-        report_cmd.cmd_ctrl.src_ep       = _endpoint;
-        report_cmd.cmd_ctrl.cluster_id   = EZB_ZCL_CLUSTER_ID_FAN_CONTROL;
-        report_cmd.cmd_ctrl.manuf_code   = EZB_ZCL_STD_MANUF_CODE;
-        report_cmd.cmd_ctrl.fc.direction = EZB_ZCL_CMD_DIRECTION_TO_CLI;
-        report_cmd.payload.attr_id       = EZB_ZCL_ATTR_FAN_CONTROL_FAN_MODE_ID;
-        return reportClusterAttribute(&report_cmd);
+        return reportAttrToCoordinator(_endpoint, EZB_ZCL_CLUSTER_ID_FAN_CONTROL, EZB_ZCL_ATTR_FAN_CONTROL_FAN_MODE_ID);
     }
 };
 
@@ -45,8 +57,11 @@ static ZehnderZigbeeFan* g_fan     = nullptr;
 static ZigbeeBinary*     g_boost   = nullptr;
 static ZigbeeAnalog*     g_percent = nullptr;
 
-static bool g_suppress_boost_cb   = false;
-static bool g_suppress_percent_cb = false;
+static bool   g_suppress_boost_cb   = false;
+static bool   g_suppress_percent_cb = false;
+static int8_t g_last_reported_speed = -1;
+static int8_t g_last_reported_pct   = -1;
+static int8_t g_last_reported_boost = -1;
 
 volatile bool    ZigbeeBridge::has_pending_speed_   = false;
 volatile uint8_t ZigbeeBridge::pending_speed_       = zehnder::SPEED_AUTO;
@@ -200,38 +215,40 @@ bool ZigbeeBridge::takePendingPercent(uint8_t& out_percent) {
 }
 
 void ZigbeeBridge::reportFanSpeed(zehnder::FanSpeed speed) {
-    if (g_fan && Zigbee.connected()) {
-        g_fan->setAndReportFanMode(speedToZigbeeMode(speed));
-    }
+    if (!g_fan || !Zigbee.connected()) return;
+    int8_t s = static_cast<int8_t>(speed);
+    if (s == g_last_reported_speed) return;
+    g_last_reported_speed = s;
+    g_fan->setAndReportFanMode(speedToZigbeeMode(speed));
 }
 
 void ZigbeeBridge::reportBoostState(bool active) {
-    if (g_boost && Zigbee.connected()) {
-        g_suppress_boost_cb = true;
-        g_boost->setBinaryOutput(active);
-        g_suppress_boost_cb = false;
-        if (g_boost->bound()) {
-            g_boost->reportBinaryOutput();
-        }
-    }
+    if (!g_boost || !Zigbee.connected()) return;
+    int8_t b = active ? 1 : 0;
+    if (b == g_last_reported_boost) return;
+    g_last_reported_boost = b;
+
+    g_suppress_boost_cb = true;
+    g_boost->setBinaryOutput(active);
+    g_suppress_boost_cb = false;
+    reportAttrToCoordinator(EP_BOOST_SWITCH, EZB_ZCL_CLUSTER_ID_BINARY_OUTPUT, EZB_ZCL_ATTR_BINARY_OUTPUT_PRESENT_VALUE_ID);
 }
 
 void ZigbeeBridge::reportActualPercent(uint8_t percent, bool sync_output) {
     if (!g_percent || !Zigbee.connected()) return;
+    int8_t p = static_cast<int8_t>(percent);
+    if (p == g_last_reported_pct) return;
+    g_last_reported_pct = p;
 
     float val = static_cast<float>(percent);
     g_percent->setAnalogInput(val);
-    if (g_percent->bound()) {
-        g_percent->reportAnalogInput();
-    }
+    reportAttrToCoordinator(EP_FAN_PERCENT, EZB_ZCL_CLUSTER_ID_ANALOG_INPUT, EZB_ZCL_ATTR_ANALOG_INPUT_PRESENT_VALUE_ID);
 
     if (sync_output) {
         g_suppress_percent_cb = true;
         g_percent->setAnalogOutput(val);
         g_suppress_percent_cb = false;
-        if (g_percent->bound()) {
-            g_percent->reportAnalogOutput();
-        }
+        reportAttrToCoordinator(EP_FAN_PERCENT, EZB_ZCL_CLUSTER_ID_ANALOG_OUTPUT, EZB_ZCL_ATTR_ANALOG_OUTPUT_PRESENT_VALUE_ID);
     }
 }
 
