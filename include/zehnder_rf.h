@@ -112,7 +112,7 @@ private:
     void saveConfig();
     bool configureRadioForAddress(uint32_t addr);
     bool startReceive();
-    bool sendFrame(uint32_t addr, const Frame& frame, uint8_t repeats = 3);
+    bool sendFrame(uint32_t addr, const Frame& frame, uint8_t repeats = 5);
     void handleReceivedFrame(const Frame& frame, float rssi);
     static void IRAM_ATTR onDio1Rise();
 
