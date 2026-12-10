@@ -1,0 +1,234 @@
+#include "zigbee_bridge.h"
+#include "Zigbee.h"
+#include <cmath>
+#include <cstring>
+
+namespace zb {
+
+static constexpr uint8_t EP_FAN_CONTROL  = 1;
+static constexpr uint8_t EP_BOOST_SWITCH = 2;
+static constexpr uint8_t EP_FAN_PERCENT  = 3;
+
+// Subclass ZigbeeFanControl to expose bidirectional ZCL FanMode attribute reporting
+class ZehnderZigbeeFan : public ZigbeeFanControl {
+public:
+    explicit ZehnderZigbeeFan(uint8_t endpoint) : ZigbeeFanControl(endpoint) {}
+
+    bool setAndReportFanMode(ZigbeeFanMode mode) {
+        uint8_t raw = static_cast<uint8_t>(mode);
+        ezb_zcl_status_t ret = setClusterAttribute(
+            EZB_ZCL_CLUSTER_ID_FAN_CONTROL,
+            EZB_ZCL_CLUSTER_SERVER,
+            EZB_ZCL_ATTR_FAN_CONTROL_FAN_MODE_ID,
+            &raw,
+            false
+        );
+        if (ret != EZB_ZCL_STATUS_SUCCESS) {
+            return false;
+        }
+        if (!bound()) {
+            return true;
+        }
+
+        ezb_zcl_report_attr_cmd_t report_cmd{};
+        ezb_address_set_none(&report_cmd.cmd_ctrl.dst_addr);
+        report_cmd.cmd_ctrl.src_ep       = _endpoint;
+        report_cmd.cmd_ctrl.cluster_id   = EZB_ZCL_CLUSTER_ID_FAN_CONTROL;
+        report_cmd.cmd_ctrl.manuf_code   = EZB_ZCL_STD_MANUF_CODE;
+        report_cmd.cmd_ctrl.fc.direction = EZB_ZCL_CMD_DIRECTION_TO_CLI;
+        report_cmd.payload.attr_id       = EZB_ZCL_ATTR_FAN_CONTROL_FAN_MODE_ID;
+        return reportClusterAttribute(&report_cmd);
+    }
+};
+
+static ZehnderZigbeeFan* g_fan     = nullptr;
+static ZigbeeBinary*     g_boost   = nullptr;
+static ZigbeeAnalog*     g_percent = nullptr;
+
+static bool g_suppress_boost_cb   = false;
+static bool g_suppress_percent_cb = false;
+
+volatile bool    ZigbeeBridge::has_pending_speed_   = false;
+volatile uint8_t ZigbeeBridge::pending_speed_       = zehnder::SPEED_AUTO;
+volatile bool    ZigbeeBridge::has_pending_boost_   = false;
+volatile bool    ZigbeeBridge::pending_boost_       = false;
+volatile bool    ZigbeeBridge::has_pending_percent_ = false;
+volatile uint8_t ZigbeeBridge::pending_percent_     = 0;
+
+static ZigbeeFanMode speedToZigbeeMode(zehnder::FanSpeed spd) {
+    switch (spd) {
+        case zehnder::SPEED_AUTO:   return FAN_MODE_AUTO;
+        case zehnder::SPEED_LOW:    return FAN_MODE_LOW;
+        case zehnder::SPEED_MEDIUM: return FAN_MODE_MEDIUM;
+        case zehnder::SPEED_HIGH:
+        case zehnder::SPEED_MAX:    return FAN_MODE_HIGH;
+        default:                    return FAN_MODE_AUTO;
+    }
+}
+
+static void onZbFanMode(ZigbeeFanMode mode) {
+    zehnder::FanSpeed spd = zehnder::SPEED_AUTO;
+    switch (mode) {
+        case FAN_MODE_OFF:
+        case FAN_MODE_AUTO:
+        case FAN_MODE_SMART:
+            spd = zehnder::SPEED_AUTO;
+            break;
+        case FAN_MODE_LOW:
+            spd = zehnder::SPEED_LOW;
+            break;
+        case FAN_MODE_MEDIUM:
+            spd = zehnder::SPEED_MEDIUM;
+            break;
+        case FAN_MODE_HIGH:
+        case FAN_MODE_ON:
+            spd = zehnder::SPEED_HIGH;
+            break;
+    }
+    Serial.printf("[ZB] FanMode received: %u -> %s\n",
+                  static_cast<unsigned>(mode),
+                  zehnder::ZehnderRF::speedName(spd));
+    ZigbeeBridge::onFanModeChange(static_cast<int>(spd));
+}
+
+void ZigbeeBridge::onFanModeChange(int mode) {
+    pending_speed_ = static_cast<uint8_t>(mode);
+    has_pending_speed_ = true;
+}
+
+void ZigbeeBridge::onBoostChange(bool active) {
+    if (g_suppress_boost_cb) return;
+    Serial.printf("[ZB] Boost 15m switch: %s\n", active ? "ON" : "OFF");
+    pending_boost_ = active;
+    has_pending_boost_ = true;
+}
+
+void ZigbeeBridge::onPercentChange(float value) {
+    if (g_suppress_percent_cb) return;
+    if (value < 0.0f) value = 0.0f;
+    if (value > 100.0f) value = 100.0f;
+    uint8_t pct = static_cast<uint8_t>(lroundf(value));
+    Serial.printf("[ZB] Speed %% slider received: %u%%\n", pct);
+    pending_percent_ = pct;
+    has_pending_percent_ = true;
+}
+
+bool ZigbeeBridge::begin() {
+    Serial.println("[ZB] Initializing Zigbee Router (ZIGBEE_ROUTER)...");
+
+    if (!Zigbee.role(ZIGBEE_ROUTER)) {
+        Serial.println("[ZB] Zigbee.role(ZIGBEE_ROUTER) FAILED!");
+        return false;
+    }
+
+    // EP 1: Standard Fan Control (Auto / Low / Medium / High)
+    g_fan = new ZehnderZigbeeFan(EP_FAN_CONTROL);
+    g_fan->setManufacturerAndModel("ZehnderDIY", "ComfoFan-S-C6L");
+    g_fan->setPowerSource(ZB_POWER_SOURCE_MAINS);
+    g_fan->setFanModeSequence(FAN_MODE_SEQUENCE_LOW_MED_HIGH_AUTO);
+    g_fan->onFanModeChange(onZbFanMode);
+
+    // EP 2: Boost 15 min timer switch
+    g_boost = new ZigbeeBinary(EP_BOOST_SWITCH);
+    g_boost->setManufacturerAndModel("ZehnderDIY", "ComfoFan-S-C6L");
+    g_boost->setPowerSource(ZB_POWER_SOURCE_MAINS);
+    g_boost->addBinaryOutput();
+    g_boost->setBinaryOutputApplication(BINARY_OUTPUT_APPLICATION_TYPE_HVAC_FAN);
+    g_boost->setBinaryOutputDescription("Boost 15m");
+    g_boost->onBinaryOutputChange(onBoostChange);
+
+    // EP 3: Live Fan Speed % sensor (Analog Input) + smooth 0..100% slider (Analog Output)
+    g_percent = new ZigbeeAnalog(EP_FAN_PERCENT);
+    g_percent->setManufacturerAndModel("ZehnderDIY", "ComfoFan-S-C6L");
+    g_percent->setPowerSource(ZB_POWER_SOURCE_MAINS);
+    g_percent->addAnalogInput();
+    g_percent->setAnalogInputDescription("Fan Speed %");
+    g_percent->setAnalogInputMinMax(0.0f, 100.0f);
+    g_percent->setAnalogInputResolution(1.0f);
+    g_percent->addAnalogOutput();
+    g_percent->setAnalogOutputDescription("Set Speed %");
+    g_percent->setAnalogOutputMinMax(0.0f, 100.0f);
+    g_percent->setAnalogOutputResolution(1.0f);
+    g_percent->onAnalogOutputChange(onPercentChange);
+
+    Zigbee.addEndpoint(g_fan);
+    Zigbee.addEndpoint(g_boost);
+    Zigbee.addEndpoint(g_percent);
+
+    // Non-blocking startup: Zigbee stack joins in background while RF & UI run
+    Zigbee.setTimeout(5000);
+    if (!Zigbee.begin()) {
+        Serial.println("[ZB] Zigbee.begin() timed out waiting for join (retrying in background).");
+    } else {
+        Serial.println("[ZB] Zigbee Router connected!");
+    }
+    return true;
+}
+
+bool ZigbeeBridge::isConnected() const {
+    return Zigbee.connected();
+}
+
+void ZigbeeBridge::factoryReset() {
+    Serial.println("[ZB] Factory resetting Zigbee NVRAM and restarting...");
+    Zigbee.factoryReset(true);
+}
+
+bool ZigbeeBridge::takePendingSpeed(zehnder::FanSpeed& out_speed) {
+    if (!has_pending_speed_) return false;
+    has_pending_speed_ = false;
+    out_speed = static_cast<zehnder::FanSpeed>(pending_speed_);
+    return true;
+}
+
+bool ZigbeeBridge::takePendingBoost(bool& out_enable) {
+    if (!has_pending_boost_) return false;
+    has_pending_boost_ = false;
+    out_enable = pending_boost_;
+    return true;
+}
+
+bool ZigbeeBridge::takePendingPercent(uint8_t& out_percent) {
+    if (!has_pending_percent_) return false;
+    has_pending_percent_ = false;
+    out_percent = pending_percent_;
+    return true;
+}
+
+void ZigbeeBridge::reportFanSpeed(zehnder::FanSpeed speed) {
+    if (g_fan && Zigbee.connected()) {
+        g_fan->setAndReportFanMode(speedToZigbeeMode(speed));
+    }
+}
+
+void ZigbeeBridge::reportBoostState(bool active) {
+    if (g_boost && Zigbee.connected()) {
+        g_suppress_boost_cb = true;
+        g_boost->setBinaryOutput(active);
+        g_suppress_boost_cb = false;
+        if (g_boost->bound()) {
+            g_boost->reportBinaryOutput();
+        }
+    }
+}
+
+void ZigbeeBridge::reportActualPercent(uint8_t percent, bool sync_output) {
+    if (!g_percent || !Zigbee.connected()) return;
+
+    float val = static_cast<float>(percent);
+    g_percent->setAnalogInput(val);
+    if (g_percent->bound()) {
+        g_percent->reportAnalogInput();
+    }
+
+    if (sync_output) {
+        g_suppress_percent_cb = true;
+        g_percent->setAnalogOutput(val);
+        g_suppress_percent_cb = false;
+        if (g_percent->bound()) {
+            g_percent->reportAnalogOutput();
+        }
+    }
+}
+
+}  // namespace zb

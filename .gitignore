@@ -1,0 +1,9 @@
+.pio/
+.vscode/
+.DS_Store
+*.o
+*.d
+*.elf
+*.bin
+*.hex
+test_codec
