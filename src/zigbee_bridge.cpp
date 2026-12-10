@@ -138,14 +138,18 @@ bool ZigbeeBridge::begin() {
     g_boost->onBinaryOutputChange(onBoostChange);
 
     // EP 3: Live Fan Speed % sensor (Analog Input) + smooth 0..100% slider (Analog Output)
+    // ZCL ApplicationType: Type 0x04 = Percentage (default 0x00 is Temperature °C!)
+    static constexpr uint32_t ZCL_APP_TYPE_PERCENTAGE_OTHER = 0x0004FFFF;
     g_percent = new ZigbeeAnalog(EP_FAN_PERCENT);
     g_percent->setManufacturerAndModel("ZehnderDIY", "ComfoFan-S-C6L");
     g_percent->setPowerSource(ZB_POWER_SOURCE_MAINS);
     g_percent->addAnalogInput();
+    g_percent->setAnalogInputApplication(ZCL_APP_TYPE_PERCENTAGE_OTHER);
     g_percent->setAnalogInputDescription("Fan Speed %");
     g_percent->setAnalogInputMinMax(0.0f, 100.0f);
     g_percent->setAnalogInputResolution(1.0f);
     g_percent->addAnalogOutput();
+    g_percent->setAnalogOutputApplication(ZCL_APP_TYPE_PERCENTAGE_OTHER);
     g_percent->setAnalogOutputDescription("Set Speed %");
     g_percent->setAnalogOutputMinMax(0.0f, 100.0f);
     g_percent->setAnalogOutputResolution(1.0f);
