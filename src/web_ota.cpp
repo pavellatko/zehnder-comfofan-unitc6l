@@ -9,7 +9,6 @@
 namespace webota {
 
 static constexpr const char* AP_SSID = "ComfoFan-OTA";
-static constexpr const char* AP_PASS = "comfofan";
 
 static const char* HTML_INDEX = R"rawliteral(<!DOCTYPE html>
 <html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -124,10 +123,10 @@ void WebOtaServer::runBlocking() {
 
     if (!staConnected) {
         WiFi.mode(WIFI_AP);
-        WiFi.softAP(AP_SSID, AP_PASS);
+        WiFi.softAP(AP_SSID);  // Open temporary AP (avoids ESP32-C6 SoftAP WPA2 EAPOL glitches after Zigbee.stop)
         ipStr = WiFi.softAPIP().toString();
-        Serial.printf("[WebOTA] SoftAP '%s' (pass: %s) ready at http://%s/\n",
-                      AP_SSID, AP_PASS, ipStr.c_str());
+        Serial.printf("[WebOTA] Open SoftAP '%s' ready at http://%s/\n",
+                      AP_SSID, ipStr.c_str());
     }
 
     WebServer server(80);

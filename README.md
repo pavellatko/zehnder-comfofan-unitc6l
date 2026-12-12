@@ -77,7 +77,7 @@ In normal operation, Wi-Fi is completely off so the ESP32-C6 acts as a dedicated
    - **3× button click** on Unit C6L;
    - **Web OTA** switch (EP 4) in Home Assistant;
    - `webota` command in Serial Monitor.
-2. Unit C6L pauses Zigbee and connects to your saved home Wi-Fi (if configured via `wifi <ssid> <pass>` or the web UI), or starts its own SoftAP **`ComfoFan-OTA`** (password `comfofan`, IP `http://192.168.4.1/`).
+2. Unit C6L pauses Zigbee and connects to your saved home Wi-Fi (if configured via `wifi <ssid> <pass>` or the web UI), or starts its own open SoftAP **`ComfoFan-OTA`** (IP `http://192.168.4.1/`).
 3. Open the IP shown on the OLED in a browser, upload `.pio/build/m5stack-unitc6l/firmware.bin` (or run `curl -F "firmware=@.pio/build/m5stack-unitc6l/firmware.bin" http://<IP>/update`), and Unit C6L reboots straight back into pure Zigbee mode.
 4. Auto-exits and reboots back to Zigbee after 5 minutes (or on 1 button click).
 
