@@ -205,7 +205,7 @@ static void handleCliCommand(const String& line) {
                       static_cast<unsigned long>(zrf.rxErrorCount()),
                       zrf.lastRssi());
     } else if (cmd == "webota") {
-        webOta.runBlocking();
+        webota::WebOtaServer::requestAndReboot();
     } else if (cmd.startsWith("wifi ")) {
         int sp = cmd.indexOf(' ', 5);
         if (sp > 5) {
@@ -291,6 +291,11 @@ void setup() {
     M5.begin(cfg);
     displayUi.begin();
 
+    // If Web OTA was requested, run it BEFORE Zigbee/802.15.4 ever touches the 2.4 GHz radio
+    if (webota::WebOtaServer::consumeBootFlag()) {
+        webOta.runBlocking();
+    }
+
     Serial.println("\n=== Zehnder ComfoFan S Controller (Unit C6L) ===");
     Serial.println("Stage 4: Zehnder RF (SX1262) + Zigbee Router + OLED UI");
 
@@ -339,7 +344,7 @@ void loop() {
 
     if (zigbeeBridge.takePendingWebOta()) {
         displayUi.notifyBeep(2200, 60);
-        webOta.runBlocking();
+        webota::WebOtaServer::requestAndReboot();
     }
 
     // 2. Track local boost countdown expiry (signed diff avoids millis() wrap issues)
@@ -382,7 +387,7 @@ void loop() {
             holdActionTriggered = false;
         } else if (M5.BtnA.wasDecideClickCount() && M5.BtnA.getClickCount() >= 3) {
             displayUi.notifyBeep(2200, 60);
-            webOta.runBlocking();
+            webota::WebOtaServer::requestAndReboot();
         } else if (M5.BtnA.wasDoubleClicked()) {
             if (displayUi.isSleeping()) {
                 displayUi.wake();

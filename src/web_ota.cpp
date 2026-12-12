@@ -4,7 +4,6 @@
 #include <Update.h>
 #include <WebServer.h>
 #include <WiFi.h>
-#include "Zigbee.h"
 
 namespace webota {
 
@@ -87,11 +86,31 @@ void WebOtaServer::clearWifiCredentials() {
     Serial.println("[WebOTA] Cleared saved Wi-Fi credentials.");
 }
 
+void WebOtaServer::requestAndReboot() {
+    Preferences p;
+    p.begin("webota", false);
+    p.putBool("pending", true);
+    p.end();
+    drawOtaScreen("WEB OTA", "Rebooting", "to Wi-Fi..", "");
+    Serial.println("[WebOTA] Flag set in NVS -> rebooting cleanly into Wi-Fi OTA mode...");
+    delay(300);
+    ESP.restart();
+}
+
+bool WebOtaServer::consumeBootFlag() {
+    Preferences p;
+    p.begin("webota", false);
+    bool pending = p.getBool("pending", false);
+    if (pending) {
+        p.putBool("pending", false);  // Always clear immediately so next boot is guaranteed Zigbee
+    }
+    p.end();
+    return pending;
+}
+
 void WebOtaServer::runBlocking() {
-    Serial.println("\n[WebOTA] Stopping Zigbee stack to free 2.4 GHz radio...");
+    Serial.println("\n[WebOTA] Starting clean Wi-Fi OTA mode (Zigbee not started)...");
     drawOtaScreen("WEB OTA", "Starting", "Wi-Fi...", "");
-    Zigbee.stop();
-    delay(200);
 
     Preferences p;
     p.begin("webota", true);
