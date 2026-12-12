@@ -198,6 +198,10 @@ void UiDisplay::updateLed(const State& s) {
         rgbLedWrite(C6L_PIN_RGB_LED, blink ? 30 : 0, 0, 0);
         return;
     }
+    if (s.ota_running) {
+        rgbLedWrite(C6L_PIN_RGB_LED, 0, blink ? 18 : 4, blink ? 28 : 8);
+        return;
+    }
     if (s.rf_pairing) {
         rgbLedWrite(C6L_PIN_RGB_LED, blink ? 22 : 2, 0, blink ? 28 : 4);
         return;
@@ -207,18 +211,37 @@ void UiDisplay::updateLed(const State& s) {
         return;
     }
     if (s.boost_active) {
-        rgbLedWrite(C6L_PIN_RGB_LED, 28, 6, 0);
+        rgbLedWrite(C6L_PIN_RGB_LED, blink ? 36 : 16, blink ? 7 : 2, 0);
         return;
     }
 
-    switch (s.speed) {
-        case zehnder::SPEED_AUTO:   rgbLedWrite(C6L_PIN_RGB_LED, 0, 14, 20); break;
-        case zehnder::SPEED_LOW:    rgbLedWrite(C6L_PIN_RGB_LED, 0, 20, 4);  break;
-        case zehnder::SPEED_MEDIUM: rgbLedWrite(C6L_PIN_RGB_LED, 22, 16, 0); break;
-        case zehnder::SPEED_HIGH:   rgbLedWrite(C6L_PIN_RGB_LED, 26, 5, 0);  break;
-        case zehnder::SPEED_MAX:    rgbLedWrite(C6L_PIN_RGB_LED, 32, 0, 0);  break;
-        default:                    rgbLedWrite(C6L_PIN_RGB_LED, 4, 4, 4);   break;
+    // Smooth continuous gradient by actual fan percentage (0..100%):
+    // 0..20%  soft green | 20..55% green -> yellow | 55..80% yellow -> orange | 80..100% orange -> red
+    uint8_t pct = s.has_status ? s.voltage_pct : zehnder::ZehnderRF::speedToVoltagePct(s.speed);
+    if (pct > 100) pct = 100;
+
+    uint8_t r = 0, g = 0, b = 0;
+    if (pct <= 20) {
+        r = 0;
+        g = static_cast<uint8_t>(12 + (pct * 6) / 20);
+        b = 2;
+    } else if (pct <= 55) {
+        uint8_t t = pct - 20;  // 0..35
+        r = static_cast<uint8_t>((t * 24) / 35);
+        g = 18;
+        b = static_cast<uint8_t>(2 - (t * 2) / 35);
+    } else if (pct <= 80) {
+        uint8_t t = pct - 55;  // 0..25
+        r = static_cast<uint8_t>(24 + (t * 8) / 25);
+        g = static_cast<uint8_t>(18 - (t * 11) / 25);
+        b = 0;
+    } else {
+        uint8_t t = pct - 80;  // 0..20
+        r = static_cast<uint8_t>(32 + (t * 10) / 20);
+        g = static_cast<uint8_t>(7 - (t * 7) / 20);
+        b = 0;
     }
+    rgbLedWrite(C6L_PIN_RGB_LED, r, g, b);
 }
 
 }  // namespace ui
