@@ -5,6 +5,7 @@
 #include "zehnder_rf.h"
 #include "zigbee_bridge.h"
 #include "ui_display.h"
+#include "web_ota.h"
 
 // M5Stack Unit C6L shared SPI2 & peripheral pinout
 static constexpr int PIN_SPI_SCK  = 20;
@@ -27,6 +28,7 @@ SX1262 radio = new Module(PIN_SX_CS, PIN_SX_DIO1, RADIOLIB_NC, PIN_SX_BUSY, SPI)
 zehnder::ZehnderRF zrf(radio);
 zb::ZigbeeBridge zigbeeBridge;
 ui::UiDisplay displayUi;
+webota::WebOtaServer webOta;
 
 static bool radioOk = false;
 static uint32_t lastRfActivityMs = 0;
@@ -171,8 +173,11 @@ static void printHelp() {
     Serial.println("  setnet <hex> <id>   - manually set network_id & main_unit_id");
     Serial.println("  reset               - clear saved RF pairing");
     Serial.println("  zbreset             - factory reset Zigbee & reboot");
+    Serial.println("  webota              - start Wi-Fi Web OTA mode (5 min timeout)");
+    Serial.println("  wifi <ssid> <pass>  - save home Wi-Fi for Web OTA");
+    Serial.println("  wificlear           - clear saved Wi-Fi (use SoftAP ComfoFan-OTA)");
     Serial.println("  help                - show this help");
-    Serial.println("Button: 1x=Speed | 2x=Boost 15m | Hold 2s=Pair RF | Hold 6s=ZB Reset");
+    Serial.println("Button: 1x=Speed | 2x=Boost 15m | 3x=Web OTA | Hold 2s=Pair RF | Hold 6s=ZB Reset");
 }
 
 static void handleCliCommand(const String& line) {
@@ -199,6 +204,17 @@ static void handleCliCommand(const String& line) {
                       static_cast<unsigned long>(zrf.rxPacketCount()),
                       static_cast<unsigned long>(zrf.rxErrorCount()),
                       zrf.lastRssi());
+    } else if (cmd == "webota") {
+        webOta.runBlocking();
+    } else if (cmd.startsWith("wifi ")) {
+        int sp = cmd.indexOf(' ', 5);
+        if (sp > 5) {
+            webota::WebOtaServer::saveWifiCredentials(cmd.substring(5, sp), cmd.substring(sp + 1));
+        } else {
+            Serial.println("Usage: wifi <ssid> <password>");
+        }
+    } else if (cmd == "wificlear") {
+        webota::WebOtaServer::clearWifiCredentials();
     } else if (cmd == "ota") {
         zigbeeBridge.requestOtaCheck();
     } else if (cmd == "query") {
@@ -321,6 +337,11 @@ void loop() {
         zigbeeBridge.reportFanSpeed(zehnder::ZehnderRF::voltagePctToSpeed(zbPctTarget));
     }
 
+    if (zigbeeBridge.takePendingWebOta()) {
+        displayUi.notifyBeep(2200, 60);
+        webOta.runBlocking();
+    }
+
     // 2. Track local boost countdown expiry (signed diff avoids millis() wrap issues)
     if (boostActive && static_cast<int32_t>(millis() - boostEndMs) >= 0) {
         boostActive = false;
@@ -359,6 +380,9 @@ void loop() {
                 }
             }
             holdActionTriggered = false;
+        } else if (M5.BtnA.wasDecideClickCount() && M5.BtnA.getClickCount() >= 3) {
+            displayUi.notifyBeep(2200, 60);
+            webOta.runBlocking();
         } else if (M5.BtnA.wasDoubleClicked()) {
             if (displayUi.isSleeping()) {
                 displayUi.wake();

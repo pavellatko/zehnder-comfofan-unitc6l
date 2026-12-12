@@ -69,6 +69,18 @@ pio run -t upload -t monitor
 clang++ -std=c++17 -Wall -Wextra -Werror -Iinclude src/nrf905_codec.cpp test/test_codec.cpp -o /tmp/test_codec && /tmp/test_codec
 ```
 
+### Web / Wi-Fi OTA Updates (Fast 5-Second On-Demand Flashing)
+
+In normal operation, Wi-Fi is completely off so the ESP32-C6 acts as a dedicated Zigbee Router. To flash a new `.bin` over the air in ~5 seconds:
+
+1. Trigger **Web OTA mode** using any of:
+   - **3× button click** on Unit C6L;
+   - **Web OTA** switch (EP 4) in Home Assistant;
+   - `webota` command in Serial Monitor.
+2. Unit C6L pauses Zigbee and connects to your saved home Wi-Fi (if configured via `wifi <ssid> <pass>` or the web UI), or starts its own SoftAP **`ComfoFan-OTA`** (password `comfofan`, IP `http://192.168.4.1/`).
+3. Open the IP shown on the OLED in a browser, upload `.pio/build/m5stack-unitc6l/firmware.bin` (or run `curl -F "firmware=@.pio/build/m5stack-unitc6l/firmware.bin" http://<IP>/update`), and Unit C6L reboots straight back into pure Zigbee mode.
+4. Auto-exits and reboots back to Zigbee after 5 minutes (or on 1 button click).
+
 ### Zigbee OTA Updates (Home Assistant ZHA)
 
 The firmware includes a **Zigbee OTA Client** on Endpoint 1 (`Manufacturer: 0x1001`, `Image Type: 0x1042`). To build a `.zigbee` OTA update image:

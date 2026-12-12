@@ -8,6 +8,7 @@ namespace zb {
 static constexpr uint8_t EP_FAN_CONTROL  = 1;
 static constexpr uint8_t EP_BOOST_SWITCH = 2;
 static constexpr uint8_t EP_FAN_PERCENT  = 3;
+static constexpr uint8_t EP_WEB_OTA      = 4;
 
 // Helper: send a ZCL attribute report directly to the Zigbee coordinator (0x0000, EP 1)
 // so Home Assistant ZHA / Z2M receives instant push updates without needing explicit bindings.
@@ -56,6 +57,7 @@ public:
 static ZehnderZigbeeFan* g_fan     = nullptr;
 static ZigbeeBinary*     g_boost   = nullptr;
 static ZigbeeAnalog*     g_percent = nullptr;
+static ZigbeeBinary*     g_web_ota = nullptr;
 
 static bool   g_suppress_boost_cb   = false;
 static bool   g_suppress_percent_cb = false;
@@ -70,6 +72,7 @@ volatile bool    ZigbeeBridge::has_pending_boost_   = false;
 volatile bool    ZigbeeBridge::pending_boost_       = false;
 volatile bool    ZigbeeBridge::has_pending_percent_ = false;
 volatile uint8_t ZigbeeBridge::pending_percent_     = 0;
+volatile bool    ZigbeeBridge::has_pending_web_ota_ = false;
 
 static ZigbeeFanMode speedToZigbeeMode(zehnder::FanSpeed spd) {
     switch (spd) {
@@ -127,6 +130,13 @@ void ZigbeeBridge::onPercentChange(float value) {
     Serial.printf("[ZB] Speed %% slider received: %u%%\n", pct);
     pending_percent_ = pct;
     has_pending_percent_ = true;
+}
+
+void ZigbeeBridge::onWebOtaChange(bool active) {
+    if (active) {
+        Serial.println("[ZB] Web OTA switch triggered!");
+        has_pending_web_ota_ = true;
+    }
 }
 
 void ZigbeeBridge::onOtaState(bool active) {
@@ -191,9 +201,19 @@ bool ZigbeeBridge::begin() {
     g_percent->setAnalogOutputResolution(1.0f);
     g_percent->onAnalogOutputChange(onPercentChange);
 
+    // EP 4: On-demand Wi-Fi Web OTA trigger switch
+    g_web_ota = new ZigbeeBinary(EP_WEB_OTA);
+    g_web_ota->setManufacturerAndModel("ZehnderDIY", "ComfoFan-S-C6L");
+    g_web_ota->setPowerSource(ZB_POWER_SOURCE_MAINS);
+    g_web_ota->addBinaryOutput();
+    g_web_ota->setBinaryOutputApplication(BINARY_OUTPUT_APPLICATION_TYPE_HVAC_OTHER);
+    g_web_ota->setBinaryOutputDescription("Web OTA");
+    g_web_ota->onBinaryOutputChange(onWebOtaChange);
+
     Zigbee.addEndpoint(g_fan);
     Zigbee.addEndpoint(g_boost);
     Zigbee.addEndpoint(g_percent);
+    Zigbee.addEndpoint(g_web_ota);
 
     // Non-blocking startup: Zigbee stack joins in background while RF & UI run
     Zigbee.setTimeout(5000);
@@ -249,6 +269,12 @@ bool ZigbeeBridge::takePendingPercent(uint8_t& out_percent) {
     if (!has_pending_percent_) return false;
     has_pending_percent_ = false;
     out_percent = pending_percent_;
+    return true;
+}
+
+bool ZigbeeBridge::takePendingWebOta() {
+    if (!has_pending_web_ota_) return false;
+    has_pending_web_ota_ = false;
     return true;
 }
 

@@ -27,6 +27,7 @@ public:
     bool takePendingSpeed(zehnder::FanSpeed& out_speed);
     bool takePendingBoost(bool& out_enable);
     bool takePendingPercent(uint8_t& out_percent);
+    bool takePendingWebOta();
 
     // Report local/RF state changes back to Zigbee coordinator
     void reportFanSpeed(zehnder::FanSpeed speed);
@@ -36,6 +37,7 @@ public:
     static void onFanModeChange(int mode);
     static void onBoostChange(bool active);
     static void onPercentChange(float value);
+    static void onWebOtaChange(bool active);
     static void onOtaState(bool active);
     static void onOtaComplete(bool success);
 
@@ -48,6 +50,7 @@ private:
     static volatile bool pending_boost_;
     static volatile bool has_pending_percent_;
     static volatile uint8_t pending_percent_;
+    static volatile bool has_pending_web_ota_;
 };
 
 }  // namespace zb
